@@ -4,7 +4,10 @@
 #    v1: vector search
 #    v2: full-text search + vector search, merged by Reciprocal Rank Fusion
 #    v3: v2's top k-3, plus up to 3 prerequisite courses of the course chunks in it
+# with no question vector (Voyage rate-limited the web app), every version searches by full text only
 
+import functools
+import logging
 import re
 
 from app import voyage
@@ -31,13 +34,30 @@ def lookup_chunk(conn, question):
     return row[0] if row else None
 
 
-#the question's embedding (input_type "query", same model as the chunks)
+log = logging.getLogger("retrieve")
+
+
+#the question's embedding (input_type "query", same model as the chunks), or None if Voyage refuses.
+#One attempt, short timeout: on the free tier (3 requests a minute) waiting would hang the page for a minute,
+#so the caller searches by full text instead. Cached, so repeated questions (the example buttons) skip Voyage
+@functools.lru_cache(maxsize=1024)
+def _cached_vector(question):
+    return tuple(voyage.embed([question], "query", attempts=1, timeout=10)[0])
+
+
 def embed_question(question):
-    return voyage.embed([question], "query")[0]
+    try:
+        return list(_cached_vector(question))
+    except voyage.VoyageUnavailable as error:
+        log.warning("no question vector, full-text search only: %s", error)
+        return None
 
 
-#v1: the k chunks closest to the question by cosine distance (exact search, no index)
+#v1: the k chunks closest to the question by cosine distance (exact search, no index);
+#full-text ranking when there is no vector
 def retrieve_v1(conn, question, vector, k, exclude):
+    if vector is None:
+        return text_ranked(conn, question, k, exclude)
     vector = "[" + ",".join(map(str, vector)) + "]"
     rows = conn.execute(
         """
@@ -93,10 +113,12 @@ def rrf(*rankings):
     return sorted(scores, key=lambda chunk_id: -scores[chunk_id])
 
 
-#the vector top 20 and the full-text top 20, merged (up to 40 ids, best first)
+#the vector top 20 and the full-text top 20, merged (up to 40 ids, best first); full text only with no vector
 def v2_ranking(conn, question, vector, exclude):
-    by_vector = retrieve_v1(conn, question, vector, CANDIDATES, exclude)
     by_text = text_ranked(conn, question, CANDIDATES, exclude)
+    if vector is None:
+        return by_text
+    by_vector = retrieve_v1(conn, question, vector, CANDIDATES, exclude)
     return rrf(by_vector, by_text)
 
 
@@ -166,10 +188,8 @@ RETRIEVERS = {"v1": retrieve_v1, "v2": retrieve_v2, "v3": retrieve_v3}
 
 
 #the 8 chunks for a (code-normalized) question, in rank order, with their page url
-#vector: the question's embedding if already computed (eval reuses one per question across versions)
+#vector: the question's embedding (eval reuses one per question across versions); None = full-text search only
 def retrieve(conn, question, retriever="v1", vector=None):
-    if vector is None:
-        vector = embed_question(question)
     ids = []
     looked_up = lookup_chunk(conn, question)
     if looked_up is not None:

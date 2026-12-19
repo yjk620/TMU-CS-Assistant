@@ -31,10 +31,15 @@ def batches(texts):
         yield batch
 
 
-#one request; retries rate limits (429), server errors (5xx) and network errors with a growing wait
-def embed_batch(client, texts, input_type):
+class VoyageUnavailable(RuntimeError):
+    """Voyage kept refusing (rate limit, server or network error) for every allowed attempt."""
+
+
+#one request; retries rate limits (429), server errors (5xx) and network errors with a growing wait.
+#attempts=1 gives up at once (the web app falls back to full-text search instead of waiting)
+def embed_batch(client, texts, input_type, attempts=RETRIES):
     payload = {"input": texts, "model": MODEL, "input_type": input_type, "output_dimension": DIMENSIONS}
-    for attempt in range(1, RETRIES + 1):
+    for attempt in range(1, attempts + 1):
         try:
             response = client.post(URL, json=payload)
         except httpx.TransportError as error:
@@ -45,19 +50,21 @@ def embed_batch(client, texts, input_type):
                 data = sorted(response.json()["data"], key=lambda d: d["index"])
                 return [d["embedding"] for d in data]
             problem = f"HTTP {response.status_code}"
+        if attempt == attempts:
+            break
         wait = 20 * attempt
-        log.warning("voyage %s, retry %d/%d in %ds", problem, attempt, RETRIES, wait)
+        log.warning("voyage %s, retry %d/%d in %ds", problem, attempt, attempts - 1, wait)
         time.sleep(wait)
-    raise RuntimeError(f"Voyage failed {RETRIES} times")
+    raise VoyageUnavailable(f"Voyage failed after {attempts} attempt(s): {problem}")
 
 
 #embed texts in batches; returns one list of 1024 floats per text, in the same order
-def embed(texts, input_type):
+def embed(texts, input_type, attempts=RETRIES, timeout=60):
     headers = {"Authorization": f"Bearer {os.environ['VOYAGE_API_KEY']}"}
     vectors = []
-    with httpx.Client(headers=headers, timeout=60) as client:
+    with httpx.Client(headers=headers, timeout=timeout) as client:
         for batch in batches(texts):
-            vectors.extend(embed_batch(client, batch, input_type))
+            vectors.extend(embed_batch(client, batch, input_type, attempts))
             if len(texts) > MAX_TEXTS:
                 log.info("embedded %d/%d", len(vectors), len(texts))
     return vectors

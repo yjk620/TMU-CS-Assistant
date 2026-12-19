@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.ingest import load_subjects
 from app.ratelimit import RateLimiter, client_ip
-from app.retrieve import retrieve
+from app.retrieve import embed_question, retrieve
 from app.text import REFUSAL, is_refusal, normalize_codes
 
 load_dotenv()
@@ -76,6 +76,10 @@ def answer_text(response):
 #vector: the normalized question's embedding, if the caller already has it (eval/run.py)
 def ask(question, retriever="v1", source="web", vector=None):
     normalized = normalize_codes(question, subjects())
+    if vector is None:
+        vector = embed_question(normalized)
+    #logged as e.g. "v3-text" when Voyage was unavailable and only full-text search ran
+    logged_retriever = retriever if vector is not None else f"{retriever}-text"
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
         chunks = retrieve(conn, normalized, retriever, vector)
         response = client.messages.create(
@@ -92,7 +96,7 @@ def ask(question, retriever="v1", source="web", vector=None):
             insert into queries (source, retriever, question, chunk_ids, answer, refused)
             values (%s, %s, %s, %s, %s, %s)
             """,
-            (source, retriever, question, [c["id"] for c in chunks], answer, refused),
+            (source, logged_retriever, question, [c["id"] for c in chunks], answer, refused),
         )
     sources = [] if refused else list(dict.fromkeys(c["url"] for c in chunks))
     return {"answer": answer, "sources": sources, "retrieved": [c["id"] for c in chunks]}
