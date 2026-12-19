@@ -6,6 +6,8 @@ A question-answering assistant for Toronto Metropolitan University Computer Scie
 - It answers "I don't know - check with your program advisor." when those pages don't answer the question.
 - Retrieval quality is measured on a hand-labelled 40-question test set, across three retriever versions.
 
+**Live:** https://tmu-cs-assistant.onrender.com/ (free tier: the first visit after 15 idle minutes takes ~30–60 s to wake up)
+
 > Not official academic advice. Confirm with your program advisor.
 
 ## Example questions
@@ -104,7 +106,9 @@ Problems found by inspecting real output rather than trusting the code:
 - Only 2 policy pages are stored.
 - v3 follows only direct prerequisites, at most 3.
 - Small test set: 40 questions, mostly self-written, no held-out split.
-- Rate limiting is in memory, per process.
+- Rate limiting is in memory, per process; it resets when the free instance restarts.
+- Under bursts, the full-text fallback answers vaguely worded questions worse: "When is study week in the winter term?" is refused in fallback mode but answered by the normal v3. Questions naming course codes are unaffected.
+- The free instance has a small CPU share: 12 simultaneous questions caused timeouts in testing.
 
 ## Setup
 
@@ -127,7 +131,11 @@ Tests: `python -m pytest tests`
 
 ## Deployment
 
-`render.yaml` deploys the app as one Render web service with `RETRIEVER=v3`. Secrets are set in the Render dashboard. `/ask` allows 10 questions a minute per client IP (read from `X-Forwarded-For` behind Render's proxy), the Claude Console has a monthly spend cap, and the chat page says questions are logged.
+`render.yaml` deploys the app as one Render web service with `RETRIEVER=v3`. Secrets are set in the Render dashboard, and the chat page says questions are logged.
+
+- **Rate limit:** `/ask` allows 10 questions a minute per client IP. On Render, `X-Forwarded-For` arrives as `[client, Cloudflare edge, Render load balancer]`, and the load balancer's address changes per request, so the limiter takes the 3rd entry from the right (`PROXY_HOPS=3`). A client that fakes the header only adds entries on the left. Verified live: the 11th request in a minute gets a 429, with or without a faked header.
+- **Voyage free tier (3 requests a minute):** a 4th question within a minute used to wait about 60 s in retries. The web app now tries Voyage once, and if it's refused, it searches by full text only (logged as `v3-text` in `queries`). Question embeddings are cached in memory, so repeated questions skip Voyage. The eval and ingest keep their long retries.
+- **Claude:** a monthly spend limit is set in the Claude Console.
 
 ## Room for improvement
 
