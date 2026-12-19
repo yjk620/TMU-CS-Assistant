@@ -46,3 +46,10 @@ def test_client_ip_takes_the_entry_our_proxy_added():
 def test_client_ip_missing_header_falls_back_to_socket():
     assert client_ip(None, "9.9.9.9", 1) == "9.9.9.9"
     assert client_ip(" , ", "9.9.9.9", 1) == "9.9.9.9"
+
+
+def test_client_ip_on_render():
+    # measured on Render: [client, Cloudflare edge, Render load balancer]; the balancer address varies
+    assert client_ip("99.1.2.3, 104.22.0.1, 10.195.0.7", "99.1.2.3", 3) == "99.1.2.3"
+    # a client that fakes the header adds an entry on the left; the 3rd from the right is still real
+    assert client_ip("9.9.9.9, 99.1.2.3, 172.69.0.1, 10.192.0.4", "9.9.9.9", 3) == "99.1.2.3"

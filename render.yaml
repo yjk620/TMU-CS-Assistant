@@ -13,7 +13,7 @@ services:
       - key: RETRIEVER
         value: v3
       - key: PROXY_HOPS
-        value: "1"
+        value: "3"
       - key: DATABASE_URL
         sync: false
       - key: VOYAGE_API_KEY

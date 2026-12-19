@@ -27,7 +27,7 @@ MODEL = "claude-haiku-5-5"
 EFFORT = "medium"
 MAX_TOKENS = 8000
 WEB_RETRIEVER = os.environ.get("RETRIEVER", "v1")
-#how many proxies sit in front of the app (1 on Render); 0 when running locally
+#which X-Forwarded-For entry (from the right) is the client: 3 on Render, whose header ends [client, Cloudflare edge, Render load balancer]; 0 locally (use the socket address)
 PROXY_HOPS = int(os.environ.get("PROXY_HOPS", "0"))
 CHAT_PAGE = Path(__file__).parent / "static" / "index.html"
 
@@ -109,17 +109,6 @@ class AskRequest(BaseModel):
 @app.get("/")
 def chat_page():
     return FileResponse(CHAT_PAGE)
-
-
-#TEMPORARY: shows the caller only their own forwarding headers, to configure PROXY_HOPS; remove after
-@app.get("/debug/client")
-def debug_client(request: Request):
-    names = ["x-forwarded-for", "x-real-ip", "true-client-ip", "cf-connecting-ip", "x-forwarded-proto", "via"]
-    return {
-        "socket": request.client.host if request.client else None,
-        "headers": {n: request.headers.get(n) for n in names},
-        "limiter_key": client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "", PROXY_HOPS),
-    }
 
 
 @app.post("/ask")
