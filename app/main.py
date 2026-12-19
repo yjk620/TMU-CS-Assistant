@@ -111,6 +111,17 @@ def chat_page():
     return FileResponse(CHAT_PAGE)
 
 
+#TEMPORARY: shows the caller only their own forwarding headers, to configure PROXY_HOPS; remove after
+@app.get("/debug/client")
+def debug_client(request: Request):
+    names = ["x-forwarded-for", "x-real-ip", "true-client-ip", "cf-connecting-ip", "x-forwarded-proto", "via"]
+    return {
+        "socket": request.client.host if request.client else None,
+        "headers": {n: request.headers.get(n) for n in names},
+        "limiter_key": client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "", PROXY_HOPS),
+    }
+
+
 @app.post("/ask")
 def ask_endpoint(body: AskRequest, request: Request):
     ip = client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "", PROXY_HOPS)
