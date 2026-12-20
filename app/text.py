@@ -7,17 +7,15 @@ CALENDAR_YEAR = "2026-2027"
 
 #for reading course code off websites
 CODE_RE = re.compile(r"\b(C?[A-Z]{3})[ -]?(\d{3})\b")
-#re.compile: turns pattern string into ready to use pattern object
 
 #case insensitive version of CODE_RE
 CODE_RE_ANY_CASE = re.compile(CODE_RE.pattern, re.IGNORECASE)
 
-#date format
+#the calendar year in a calendar URL
 YEAR_RE = re.compile(r"/calendar/(\d{4}-\d{4})/")
 
 #function to find every course code in piece of text and return them as clean list
 def extract_codes(text):
-    #CODE_RE.finditer: goes thorugh everey match
     codes = [f"{m.group(1)} {m.group(2)}" for m in CODE_RE.finditer(text)]
     return list(dict.fromkeys(codes))
 

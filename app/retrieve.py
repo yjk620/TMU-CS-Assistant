@@ -13,6 +13,8 @@ import re
 from app import voyage
 from app.text import find_semester
 
+log = logging.getLogger("retrieve")
+
 TOTAL_CHUNKS = 8
 CANDIDATES = 20  #how many chunks each ranking contributes to the v2 merge
 PREREQ_SLOTS = 3 #v3: how many slots go to prerequisite courses
@@ -33,8 +35,6 @@ def lookup_chunk(conn, question):
     ).fetchone()
     return row[0] if row else None
 
-
-log = logging.getLogger("retrieve")
 
 
 #the question's embedding (input_type "query", same model as the chunks), or None if Voyage refuses.
@@ -198,11 +198,11 @@ def retrieve(conn, question, retriever="v1", vector=None):
 
     rows = conn.execute(
         """
-        select c.id, c.content, d.url, d.kind
+        select c.id, c.content, d.url
         from chunks c join documents d on d.id = c.document_id
         where c.id = any(%s)
         """,
         (ids,),
     ).fetchall()
-    by_id = {row[0]: {"id": row[0], "content": row[1], "url": row[2], "kind": row[3]} for row in rows}
+    by_id = {row[0]: {"id": row[0], "content": row[1], "url": row[2]} for row in rows}
     return [by_id[i] for i in ids]

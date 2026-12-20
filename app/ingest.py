@@ -4,7 +4,6 @@
 # 3. embed only chunks whose content_hash has no stored embedding (Voyage, in batches)
 # 4. replace each document's chunks in one transaction, reusing stored embeddings
 
-import argparse
 import hashlib
 import logging
 import math
@@ -18,7 +17,7 @@ from dotenv import load_dotenv
 
 from app import voyage
 from app.scrape import page_parser
-from app.text import CODE_RE, normalize_codes, normalize_url
+from app.text import CODE_RE, normalize_codes
 
 log = logging.getLogger("ingest")
 
@@ -303,15 +302,6 @@ def make_chunks(kind, html, url, subjects):
     return chunks
 
 
-#all chunks for one stored document (used by --show)
-def document_chunks(conn, url, subjects):
-    row = conn.execute("select kind, html from documents where url = %s", (url,)).fetchone()
-    if row is None:
-        raise ValueError(f"not in documents: {url}")
-    kind, html = row
-    return make_chunks(kind, html, url, subjects)
-
-
 #pass 1: chunk every document; a page that fails is logged and skipped, so its old chunks stay
 def plan(conn, subjects):
     planned = []
@@ -365,7 +355,7 @@ def save_document(conn, document_id, chunks, embeddings):
 #the whole ingest: plan every document, embed what's new, then write.
 #no database connection is held while Voyage runs: on the free tier embedding takes ~15 minutes,
 #and Neon closes connections that sit idle that long
-def ingest(database_url, dry_run=False):
+def ingest(database_url):
     started = time.monotonic()
     with psycopg.connect(database_url) as conn:
         subjects = load_subjects(conn)
@@ -374,8 +364,6 @@ def ingest(database_url, dry_run=False):
     total = sum(len(chunks) for _, chunks in planned)
     new = len({c["content_hash"] for _, chunks in planned for c in chunks} - embeddings.keys())
     log.info("%d documents, %d chunks, %d need embedding", len(planned), total, new)
-    if dry_run:
-        return
 
     embed_missing(planned, embeddings)
     with psycopg.connect(database_url, autocommit=True) as conn:
@@ -387,22 +375,10 @@ def ingest(database_url, dry_run=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Turn stored pages into chunks with embeddings")
-    parser.add_argument("--show", help="print one stored page's chunks without saving")
-    parser.add_argument("--dry-run", action="store_true", help="count chunks and embeddings needed, write nothing")
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-
     load_dotenv()
-    if args.show:
-        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-            for c in document_chunks(conn, normalize_url(args.show), load_subjects(conn)):
-                print(f"semester={c['semester']} format={c['format']}")
-                print(c["content"])
-                print("-" * 40)
-        return
-    ingest(os.environ["DATABASE_URL"], dry_run=args.dry_run)
+    ingest(os.environ["DATABASE_URL"])
 
 
 if __name__ == "__main__":

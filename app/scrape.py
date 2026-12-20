@@ -4,7 +4,6 @@
 #    From prerequisites, extract_codes produce prereq_codes
 # 3. save to db: store the extracted info into db documents
 
-import argparse
 import logging
 import os
 import time
@@ -81,7 +80,6 @@ def page_parser(html, url):
         "code": block.h1.get_text(" ", strip=True),
         "title": block.h2.get_text(" ", strip=True) if block.h2 else "",
         "description": description.get_text(" ", strip=True) if description else "",
-        "prereq_text": None,
         "prereq_codes": [],
         "prereq_links": [],
     }
@@ -93,7 +91,6 @@ def page_parser(html, url):
         words = list(req.stripped_strings)[1:]
         text = " ".join(words)
         if text and text != "None":
-            course["prereq_text"] = text
             course["prereq_codes"] = extract_codes(text)
             course["prereq_links"] = course_links(req, url)
     return course
@@ -117,14 +114,13 @@ def store_data(conn, url, kind, title, html):
 def store_course(conn, course, document_id):
     conn.execute(
         """
-        insert into courses (code, document_id, prereq_text, prereq_codes)
-        values (%s, %s, %s, %s)
+        insert into courses (code, document_id, prereq_codes)
+        values (%s, %s, %s)
         on conflict (code) do update
             set document_id = excluded.document_id,
-                prereq_text = excluded.prereq_text,
                 prereq_codes = excluded.prereq_codes
         """,
-        (course["code"], document_id, course["prereq_text"], course["prereq_codes"]),
+        (course["code"], document_id, course["prereq_codes"]),
     )
 
 #the whole crawl: fixed pages first, then every course they link to, then prerequisites until none are new
@@ -168,19 +164,8 @@ def crawl(conn):
     return failed
 
 def main():
-    parser = argparse.ArgumentParser(description="Scrape the TMU CS curriculum and 2026-27 calendar pages")
-    parser.add_argument("--course", help="fetch one course page and print what was parsed, without saving")
-    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-
-    if args.course:
-        url = normalize_url(args.course)
-        course = page_parser(polite_fetcher(url), url)
-        for key, value in course.items():
-            print(f"{key}: {value}")
-        return
-
     load_dotenv()
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
         failed = crawl(conn)

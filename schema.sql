@@ -17,8 +17,7 @@ create table documents (
 create table courses (
   code          text primary key,              -- 'CPS 803', 'CCPS 109'
   document_id   int not null references documents(id),
-  prereq_text   text,                          -- the Prerequisites field as written
-  prereq_codes  text[] not null default '{}'   -- codes parsed from prereq_text only
+  prereq_codes  text[] not null default '{}'   -- codes in the Prerequisites field only
 );
 
 -- chunks: the retrievable units. Each has its text, embedding (vector search) and tsv (full-text search).

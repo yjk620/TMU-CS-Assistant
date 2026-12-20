@@ -104,7 +104,6 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description="Run the evaluation questions through one retriever")
     parser.add_argument("--retriever", required=True, choices=sorted(RETRIEVERS))
-    parser.add_argument("--ingest-seconds", type=float, help="time of the last full ingest, recorded with the results")
     args = parser.parse_args()
 
     questions = load_questions()
@@ -142,7 +141,6 @@ def main():
         "questions": len(rows),
         "chunk_count": chunk_count,
         "corpus_fingerprint": fingerprint,
-        "ingest_seconds": args.ingest_seconds,
         "by_type": summarize(rows),
     }
     (RESULTS / f"{args.retriever}_summary.json").write_text(json.dumps(summary, indent=2) + "\n")

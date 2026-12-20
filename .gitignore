@@ -4,14 +4,11 @@
 # Python
 .venv/
 __pycache__/
-*.pyc
 
-# Local planning docs
+# Local only
 TMU_RAG_SPEC.md
 ROADMAP.md
-
-# Other
-logs/
+.vscode/
 .DS_Store
 
 # eval: cached question embeddings (rebuilt on demand)
